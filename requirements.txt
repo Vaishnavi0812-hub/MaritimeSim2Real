@@ -4,7 +4,15 @@ pillow>=10.0
 pyyaml>=6.0
 scikit-learn>=1.3
 matplotlib>=3.7
-# optional: ImageNet-pretrained resnet backbones
+# ImageNet-pretrained backbones (resnet18 / mobilenet_v3)
 torchvision>=0.16
-# optional: tests
+# dashboard
+streamlit>=1.45
+plotly>=5.20
+pandas>=2.0
+psutil>=5.9
+# real ship photos (Kaggle API)
+kaggle>=1.6
+six
+# tests
 pytest>=7.0

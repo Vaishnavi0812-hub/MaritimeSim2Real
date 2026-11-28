@@ -1,0 +1,56 @@
+# Synthetic -> REAL ship photos (Game of Ships), FAST demo sized for a laptop CPU (~20 min).
+# Real target: class-balanced subset, 200 unlabelled pool + 80 test photos per class (data/real_lite).
+# Prepare data:  python scripts/download_real_data.py   (or the Data page of the dashboard)
+experiment: real_lite_v2   # v1 (runs/real_lite): shorter schedule, real labels weighted 1:1 with synthetic
+output_dir: runs
+seed: 0
+device: auto
+resume: true
+batch_size: 32
+
+data:
+  classes: [cargo, carrier, cruise, military, tanker]
+  img_size: 96
+  cache: true
+  source_train: data/synthetic_gos/sim/train
+  source_test:  data/synthetic_gos/sim/test
+  max_per_class: 300
+  target_train: data/real_lite/pool     # labels hidden from training; read only by the simulated annotator
+  target_test:  data/real_lite/test
+
+model:
+  backbone: mobilenet_v3_small          # ImageNet-pretrained, ~20x cheaper than resnet18
+  pretrained: true
+  bottleneck_dim: 256
+  dropout: 0.3
+
+stages:
+  source:     {steps: 100, lr: 1.0e-3, backbone_lr_mult: 0.1}
+  appearance: {steps: 100, lr: 1.0e-3, backbone_lr_mult: 0.1, dr_strength: 1.0, fda_beta: 0.03}
+  align:      {steps: 60,  lr: 5.0e-4, backbone_lr_mult: 0.1, dr_strength: 1.0, fda_beta: 0.03,
+               dann_w: 0.3, cdan: true, coral_w: 1.0}
+  self_train: {steps: 100, lr: 5.0e-4, backbone_lr_mult: 0.1, dr_strength: 0.7, fda_beta: 0.03,
+               dann_w: 0.1, cdan: true, self_train_w: 1.0, threshold: 0.8, ema_decay: 0.98}
+  # the few real labels must not be drowned out by the synthetic batch: weight them up, synthetic down
+  active:     {steps: 45,  lr: 5.0e-4, backbone_lr_mult: 0.2, dr_strength: 0.7, fda_beta: 0.03,
+               dann_w: 0.05, cdan: true, self_train_w: 1.0, threshold: 0.8, ema_decay: 0.97,
+               src_w: 0.3, lab_w: 3.0}
+  # baselines get the same step budget as one full active run (3 rounds x 45) for a fair comparison
+  fewshot:    {steps: 135, lr: 1.0e-3, backbone_lr_mult: 0.2}
+  finetune:   {steps: 135, lr: 5.0e-4, backbone_lr_mult: 0.2}
+  oracle:     {steps: 200, lr: 1.0e-3, backbone_lr_mult: 0.2}
+
+experiments: {align: true, self_train: true}
+
+active:
+  enabled: true
+  strategy: hybrid
+  compare_random: true
+  rounds: 3
+  budget_per_round: 20     # 20, 40, 60 real labels (6% of the pool)
+  annotation: oracle       # simulated annotator; the dashboard's "You label" mode uses csv
+
+baselines:
+  target_fewshot: true
+  source_finetune: true
+  target_oracle: true

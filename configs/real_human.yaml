@@ -1,0 +1,54 @@
+# Human-in-the-loop on REAL ship photos: the model asks YOU to label the few most informative photos.
+# Each round writes runs/real_human/annotations/queries_roundN.csv; label them on the dashboard's
+# "Label" page (or fill the CSV) and the run continues from where it stopped.
+experiment: real_human
+output_dir: runs
+seed: 0
+device: auto
+resume: true
+batch_size: 32
+
+data:
+  classes: [cargo, carrier, cruise, military, tanker]
+  img_size: 96
+  cache: true
+  source_train: data/synthetic_gos/sim/train
+  source_test:  data/synthetic_gos/sim/test
+  max_per_class: 300
+  target_train: data/real_lite/pool
+  target_test:  data/real_lite/test
+
+model:
+  backbone: mobilenet_v3_small
+  pretrained: true
+  bottleneck_dim: 256
+  dropout: 0.3
+
+stages:
+  source:     {steps: 100, lr: 1.0e-3, backbone_lr_mult: 0.1}
+  appearance: {steps: 100, lr: 1.0e-3, backbone_lr_mult: 0.1, dr_strength: 1.0, fda_beta: 0.03}
+  align:      {steps: 60,  lr: 5.0e-4, backbone_lr_mult: 0.1, dr_strength: 1.0, fda_beta: 0.03,
+               dann_w: 0.3, cdan: true, coral_w: 1.0}
+  self_train: {steps: 100, lr: 5.0e-4, backbone_lr_mult: 0.1, dr_strength: 0.7, fda_beta: 0.03,
+               dann_w: 0.1, cdan: true, self_train_w: 1.0, threshold: 0.8, ema_decay: 0.98}
+  active:     {steps: 45,  lr: 5.0e-4, backbone_lr_mult: 0.2, dr_strength: 0.7, fda_beta: 0.03,
+               dann_w: 0.05, cdan: true, self_train_w: 1.0, threshold: 0.8, ema_decay: 0.97,
+               src_w: 0.3, lab_w: 3.0}
+  fewshot:    {steps: 135, lr: 1.0e-3, backbone_lr_mult: 0.2}
+  finetune:   {steps: 135, lr: 5.0e-4, backbone_lr_mult: 0.2}
+  oracle:     {steps: 200, lr: 1.0e-3, backbone_lr_mult: 0.2}
+
+experiments: {align: true, self_train: true}
+
+active:
+  enabled: true
+  strategy: hybrid
+  compare_random: false    # one annotator queue: only the hybrid strategy asks a human
+  rounds: 3
+  budget_per_round: 12
+  annotation: csv
+
+baselines:
+  target_fewshot: true
+  source_finetune: true
+  target_oracle: true

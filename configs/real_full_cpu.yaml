@@ -1,0 +1,54 @@
+# Synthetic -> REAL ship photos (Game of Ships), full real dataset (~4.7k pool, ~1.6k test).
+# ~2.5 h on a laptop CPU, ~20 min on a GPU. For the heavier ResNet-18 GPU setup use real_gameofships.yaml.
+experiment: real_full
+output_dir: runs
+seed: 0
+device: auto
+resume: true
+batch_size: 32
+
+data:
+  classes: [cargo, carrier, cruise, military, tanker]
+  img_size: 112
+  cache: true
+  source_train: data/synthetic_gos/sim/train
+  source_test:  data/synthetic_gos/sim/test
+  target_train: data/real/pool
+  target_test:  data/real/test
+
+model:
+  backbone: mobilenet_v3_small
+  pretrained: true
+  bottleneck_dim: 256
+  dropout: 0.3
+
+stages:
+  source:     {steps: 300, lr: 1.0e-3, backbone_lr_mult: 0.1}
+  appearance: {steps: 300, lr: 1.0e-3, backbone_lr_mult: 0.1, dr_strength: 1.0, fda_beta: 0.03}
+  align:      {steps: 250, lr: 5.0e-4, backbone_lr_mult: 0.1, dr_strength: 1.0, fda_beta: 0.03,
+               dann_w: 0.3, cdan: true, coral_w: 1.0}
+  self_train: {steps: 400, lr: 5.0e-4, backbone_lr_mult: 0.1, dr_strength: 0.7, fda_beta: 0.03,
+               dann_w: 0.1, cdan: true, self_train_w: 1.0, threshold: 0.85, ema_decay: 0.99}
+  # few real labels weighted up vs the synthetic batch (validated on the lite set: runs/real_lite_v2)
+  active:     {steps: 120, lr: 5.0e-4, backbone_lr_mult: 0.2, dr_strength: 0.7, fda_beta: 0.03,
+               dann_w: 0.05, cdan: true, self_train_w: 1.0, threshold: 0.85, ema_decay: 0.98,
+               src_w: 0.3, lab_w: 3.0}
+  # baselines get the same step budget as one full active run (4 rounds x 120)
+  fewshot:    {steps: 480, lr: 1.0e-3, backbone_lr_mult: 0.2}
+  finetune:   {steps: 480, lr: 5.0e-4, backbone_lr_mult: 0.2}
+  oracle:     {steps: 600, lr: 1.0e-3, backbone_lr_mult: 0.2}
+
+experiments: {align: true, self_train: true}
+
+active:
+  enabled: true
+  strategy: hybrid
+  compare_random: true
+  rounds: 4
+  budget_per_round: 25     # 25, 50, 75, 100 real labels (~2% of the pool)
+  annotation: oracle
+
+baselines:
+  target_fewshot: true
+  source_finetune: true
+  target_oracle: true
